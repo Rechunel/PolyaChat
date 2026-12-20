@@ -10,7 +10,7 @@ const { Server } = require('socket.io');
 const io = new Server(server, { maxHttpBufferSize: 4e6 });
 
 app.use(express.json({ limit: '5mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, '.')));
 
 const DATA_FILE = path.join(__dirname, 'data.json');
 let users = {};        // { login: {hash, salt} }
