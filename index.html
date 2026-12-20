@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>PolyaChat</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon192.png">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { height:100%; overflow:hidden; font-family:'Segoe UI',Arial,sans-serif; }
+:root { --ui:#4f7cff; --ui-dark:#2b4ecf; }
+body { background:#101018; color:#eee; }
+
+/* ===== Экраны входа ===== */
+.screen { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; padding:24px; }
+.screen.active { display:flex; }
+.logo { font-size:34px; font-weight:800; letter-spacing:1px; margin-bottom:6px; background:linear-gradient(90deg,#4f7cff,#a05cff); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.sub { color:#8a8fa8; margin-bottom:30px; font-size:14px; }
+.field { width:100%; max-width:340px; margin-bottom:12px; }
+.field label { display:block; font-size:13px; color:#9aa; margin-bottom:5px; padding-left:4px; }
+.field input { width:100%; padding:13px 14px; border-radius:12px; border:1px solid #2a2f45; background:#181c2c; color:#eee; font-size:15px; outline:none; }
+.field input:focus { border-color:var(--ui); }
+.btn { width:100%; max-width:340px; padding:14px; border-radius:12px; border:none; background:var(--ui); color:#fff; font-size:16px; font-weight:600; cursor:pointer; margin-top:6px; }
+.btn:active { background:var(--ui-dark); }
+.btn2 { background:none; color:#8fa8ff; font-size:14px; margin-top:16px; cursor:pointer; border:none; }
+.err { color:#ff6b6b; font-size:13px; margin:8px 0; min-height:16px; text-align:center; max-width:340px; }
+
+/* ===== Главная ===== */
+#main { display:none; position:absolute; inset:0; flex-direction:column; }
+#main.active { display:flex; }
+#topbar { padding:10px 14px; font-weight:700; font-size:18px; display:flex; align-items:center; justify-content:space-between; background:#151827; border-bottom:1px solid #23273b; }
+#topbar span.who { font-size:13px; color:#8a8fa8; font-weight:400; }
+#topbar .accent { color:var(--ui); }
+#content { flex:1; display:flex; overflow:hidden; }
+#gameSide { flex:1; position:relative; background:#0b0e16; }
+#btnSide { width:56px; display:flex; flex-direction:column; align-items:center; padding:10px 0; gap:14px; background:#151827; border-left:1px solid #23273b; }
+.sideBtn { width:44px; height:44px; border-radius:12px; border:none; background:#1e2338; color:#9aa3c0; font-size:20px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.sideBtn.active { background:var(--ui); color:#fff; }
+#pcBtn { background:#d33; color:#fff; font-weight:800; font-size:15px; display:none; }
+#gameCanvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+#score { position:absolute; top:10px; left:12px; font-size:15px; font-weight:700; color:#9fd; z-index:2; text-shadow:0 1px 3px #000; }
+#rec { position:absolute; top:30px; left:12px; font-size:11px; color:#7a8; z-index:2; }
+
+/* Красная кнопка со стрелкой */
+#aim { position:absolute; z-index:5; width:64px; height:64px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #ff6b5b, #c31f10); border:2px solid #ff8f7a; touch-action:none; }
+#arrow { position:absolute; height:4px; background:#ff8f7a; transform-origin:0 50%; border-radius:2px; z-index:4; pointer-events:none; display:none; }
+
+/* ===== Панели чатов ===== */
+.panel { position:absolute; inset:0; background:#101018; display:none; flex-direction:column; z-index:10; }
+.panel.open { display:flex; }
+.panelHead { padding:12px 14px; font-weight:700; display:flex; align-items:center; background:#151827; border-bottom:1px solid #23273b; }
+.panelHead .close { margin-left:auto; cursor:pointer; color:#8a8fa8; font-size:22px; padding:0 6px; }
+.panelBody { flex:1; overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; }
+.msg { max-width:78%; padding:9px 12px; border-radius:14px; margin-bottom:8px; font-size:14px; word-break:break-word; position:relative; }
+.msg.mine { align-self:flex-end; background:var(--ui); border-bottom-right-radius:4px; }
+.msg.theirs { align-self:flex-start; background:#1e2338; border-bottom-left-radius:4px; }
+.msg .from { font-size:11px; opacity:.75; margin-bottom:2px; font-weight:600; }
+.msg .time { font-size:10px; opacity:.6; text-align:right; margin-top:2px; }
+.msg img { max-width:200px; max-height:200px; border-radius:8px; display:block; margin-top:4px; }
+.delBtn { position:absolute; bottom:-20px; right:4px; font-size:11px; cursor:pointer; color:#ff6b6b; opacity:.7; }
+.chatRow { padding:13px 14px; background:#181c2c; border-radius:12px; margin-bottom:8px; cursor:pointer; display:flex; justify-content:space-between; }
+.chatRow .m { font-size:12px; color:#8a8fa8; }
+.inputRow { padding:10px; background:#151827; border-top:1px solid #23273b; display:flex; align-items:center; gap:8px; }
+.inputRow input[type=text] { flex:1; padding:12px; border-radius:12px; border:1px solid #2a2f45; background:#181c2c; color:#eee; font-size:15px; outline:none; }
+.plusBtn { width:44px; height:44px; border-radius:50%; border:none; background:var(--ui); color:#fff; font-size:22px; cursor:pointer; flex-shrink:0; }
+.sendBtn { width:44px; height:44px; border-radius:50%; border:none; background:var(--ui); color:#fff; font-size:17px; cursor:pointer; flex-shrink:0; }
+.noWrite { padding:14px; text-align:center; color:#8a8fa8; font-size:13px; }
+.addRow { padding:10px 12px; background:#151827; border-top:1px solid #23273b; display:flex; gap:8px; }
+.addRow input { flex:1; padding:12px; border-radius:12px; border:1px solid #2a2f45; background:#181c2c; color:#eee; font-size:15px; outline:none; }
+
+/* Палитра */
+#palette { position:absolute; top:70px; right:64px; background:#181c2c; border:1px solid #2a2f45; border-radius:14px; padding:10px; display:none; z-index:20; }
+#palette.open { display:flex; gap:8px; }
+.sw { width:26px; height:26px; border-radius:50%; cursor:pointer; border:2px solid transparent; }
+.sw.sel { border-color:#fff; }
+
+/* PC панель */
+.pcBlock { background:#181c2c; border-radius:12px; padding:12px; margin-bottom:12px; }
+.pcBlock h3 { font-size:14px; margin-bottom:8px; color:#ff6b6b; }
+.pcBlock input { width:100%; padding:10px; border-radius:10px; border:1px solid #2a2f45; background:#141828; color:#eee; font-size:14px; outline:none; margin-bottom:8px; }
+.pcBlock .btn { width:100%; max-width:none; padding:11px; margin:0; background:#d33; }
+.pcBlock .btn.green { background:#2a9d5c; }
+.pcBlock .btn.blue { background:var(--ui); }
+.pcRes { font-size:13px; color:#9fd; margin-top:6px; min-height:16px; }
+#usersCount { font-size:22px; font-weight:800; color:#fff; text-align:center; }
+</style>
+</head>
+<body>
+
+<!-- Регистрация -->
+<div id="scrRegister" class="screen active">
+  <div class="logo">PolyaChat</div>
+  <div class="sub">Регистрация</div>
+  <div class="field"><label>Логин</label><input id="regLogin" autocomplete="off"></div>
+  <div class="field"><label>Пароль</label><input id="regPass" type="password"></div>
+  <div class="field" id="regAdminField" style="display:none"><label>Админ-пароль</label><input id="regAdmin" type="password"></div>
+  <div class="err" id="regErr"></div>
+  <button class="btn" onclick="register()">Создать аккаунт</button>
+  <button class="btn2" onclick="show('scrLogin')">Уже есть аккаунт? Войти</button>
+</div>
+
+<!-- Вход -->
+<div id="scrLogin" class="screen">
+  <div class="logo">PolyaChat</div>
+  <div class="sub">Вход</div>
+  <div class="field"><label>Логин</label><input id="logLogin" autocomplete="off"></div>
+  <div class="field"><label>Пароль</label><input id="logPass" type="password"></div>
+  <div class="field" id="logAdminField" style="display:none"><label>Админ-пароль</label><input id="logAdmin" type="password"></div>
+  <div class="err" id="logErr"></div>
+  <button class="btn" onclick="login()">Войти</button>
+  <button class="btn2" onclick="show('scrRegister')">Создать аккаунт</button>
+</div>
+
+<!-- Главная -->
+<div id="main">
+  <div id="topbar">Polya<span class="accent">Chat</span> <span class="who" id="whoami"></span></div>
+  <div id="content">
+    <div id="gameSide">
+      <canvas id="gameCanvas"></canvas>
+      <div id="score">0</div>
+      <div id="rec">рекорд: 0</div>
+      <div id="aim"></div>
+      <div id="arrow"></div>
+    </div>
+    <div id="btnSide">
+      <button class="sideBtn" onclick="openChannel()" title="Официальный канал">📢</button>
+      <button class="sideBtn" onclick="openChats()" title="Чаты">💬</button>
+      <button class="sideBtn" onclick="togglePalette()" title="Цвет интерфейса">🎨</button>
+      <button class="sideBtn" id="pcBtn" onclick="openPC()" title="PC">PC</button>
+    </div>
+  </div>
+  <div id="palette">
+    <div class="sw" style="background:#ff4444" onclick="setColor('#ff4444','#b32a2a')"></div>
+    <div class="sw" style="background:#ff9800" onclick="setColor('#ff9800','#c26e00')"></div>
+    <div class="sw" style="background:#ffd83d" onclick="setColor('#e6b800','#b28f00')"></div>
+    <div class="sw" style="background:#3ddc6f" onclick="setColor('#3ddc6f','#269a4c')"></div>
+    <div class="sw" style="background:#57c8ff" onclick="setColor('#57c8ff','#2b8fd1')"></div>
+    <div class="sw sel" style="background:#4f7cff" onclick="setColor('#4f7cff','#2b4ecf')"></div>
+    <div class="sw" style="background:#a05cff" onclick="setColor('#a05cff','#6f34cf')"></div>
+  </div>
+</div>
+
+<!-- Официальный канал -->
+<div id="pnlChannel" class="panel">
+  <div class="panelHead">📢 Официальный канал <span class="close" onclick="closePanels()">✕</span></div>
+  <div class="panelBody" id="channelBody"></div>
+  <div class="inputRow" id="channelInputRow" style="display:none">
+    <button class="plusBtn" onclick="sendPhoto('channel')">+</button>
+    <input type="text" id="channelInput" placeholder="Сообщение всем...">
+    <button class="sendBtn" onclick="sendMsg('channel')">➤</button>
+  </div>
+  <div class="noWrite" id="channelNoWrite">Только Owner может писать в этот канал. Выйти из канала нельзя.</div>
+</div>
+
+<!-- Список чатов -->
+<div id="pnlChats" class="panel">
+  <div class="panelHead">💬 Чаты <span class="close" onclick="closePanels()">✕</span></div>
+  <div class="panelBody" id="chatsBody"></div>
+  <div class="addRow">
+    <input type="text" id="newChatMembers" placeholder="Логин игрока (через запятую, до 25)">
+    <button class="sendBtn" onclick="createChat()">+</button>
+  </div>
+</div>
+
+<!-- Чат -->
+<div id="pnlChat" class="panel">
+  <div class="panelHead" id="chatTitle">Чат <span class="close" onclick="openChats()">✕</span></div>
+  <div class="panelBody" id="chatBody"></div>
+  <div class="inputRow">
+    <button class="plusBtn" onclick="sendPhoto(curChat)">+</button>
+    <input type="text" id="chatInput" placeholder="Сообщение...">
+    <button class="sendBtn" onclick="sendMsg(curChat)">➤</button>
+  </div>
+</div>
+
+<!-- PC панель -->
+<div id="pnlPC" class="panel">
+  <div class="panelHead" style="color:#ff6b6b">PC — панель Owner <span class="close" onclick="closePanels()">✕</span></div>
+  <div class="panelBody" style="padding:14px">
+    <div class="pcBlock">
+      <h3>Бан</h3>
+      <input id="banLogin" placeholder="Логин">
+      <input id="banReason" placeholder="Причина">
+      <input id="banMinutes" inputmode="numeric" placeholder="Минуты (пусто = навсегда, лимита нет)">
+      <button class="btn" onclick="doBan()">Забанить</button>
+      <div class="pcRes" id="banRes"></div>
+    </div>
+    <div class="pcBlock">
+      <h3>Разбан</h3>
+      <input id="unbanLogin" placeholder="Логин">
+      <button class="btn green" onclick="doUnban()">Разбанить</button>
+      <div class="pcRes" id="unbanRes"></div>
+    </div>
+    <div class="pcBlock">
+      <h3>Пользователи</h3>
+      <div id="usersCount">—</div>
+      <button class="btn blue" onclick="getUsers()">Обновить</button>
+    </div>
+  </div>
+</div>
+
+<div id="filePick" style="display:none"><input type="file" id="fileInput" accept="image/*"></div>
+
+<script>
+let socket, myLogin = '', curChat = null, curColor = '#4f7cff', curDark = '#2b4ecf';
+let chats = [];
+
+/* ===== Вход/регистрация ===== */
+function show(id) { document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); document.getElementById(id).classList.add('active');
+  const isReg = id==='scrRegister'; document.getElementById('regAdminField').style.display = 'none';
+  document.getElementById('logAdminField').style.display = 'none';
+}
+function isOwnerName(v){ return v === 'Owner'; }
+document.getElementById('regLogin').addEventListener('input', e => document.getElementById('regAdminField').style.display = isOwnerName(e.target.value)?'block':'none');
+document.getElementById('logLogin').addEventListener('input', e => document.getElementById('logAdminField').style.display = isOwnerName(e.target.value)?'block':'none');
+
+async function register() {
+  const r = await fetch('/register', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({login: val('regLogin'), password: val('regPass'), adminPass: val('regAdmin')||undefined})});
+  const d = await r.json();
+  if (!d.ok) return document.getElementById('regErr').textContent = d.error;
+  start(d.login, d.token);
+}
+async function login() {
+  const r = await fetch('/login', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({login: val('logLogin'), password: val('logPass'), adminPass: val('logAdmin')||undefined})});
+  const d = await r.json();
+  if (!d.ok) return document.getElementById('logErr').textContent = d.error;
+  start(d.login, d.token);
+}
+function val(id){ return document.getElementById(id).value.trim(); }
+
+function start(login, token) {
+  myLogin = login; localStorage.setItem('pc_token_'+login, token);
+  enterMain();
+}
+function enterMain() {
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById('main').style.display = 'flex';
+  document.getElementById('whoami').textContent = '@' + myLogin;
+  if (myLogin === 'Owner') document.getElementById('pcBtn').style.display = 'flex';
+  connect();
+  initGame();
+}
+
+/* ===== Socket ===== */
+function connect() {
+  const token = localStorage.getItem('pc_token_'+myLogin);
+  socket = io({auth:{token}});
+  socket.on('init', d => {
+    myLogin = d.login;
+    renderChannel(d.channel);
+    socket.emit('getChats');
+  });
+  socket.on('chats', list => { chats = list; if (document.getElementById('pnlChats').classList.contains('open')) renderChatList(); });
+  socket.on('chatsChanged', () => socket.emit('getChats'));
+  socket.on('msg', d => {
+    if (d.target === 'channel' && document.getElementById('pnlChannel').classList.contains('open')) addMsg(document.getElementById('channelBody'), d.msg);
+    else if (d.target === curChat && document.getElementById('pnlChat').classList.contains('open')) addMsg(document.getElementById('chatBody'), d.msg);
+  });
+  socket.on('msgDeleted', d => {
+    const el = document.querySelector('[data-mid="'+d.id+'"]');
+    if (el) el.remove();
+  });
+  socket.on('banned', () => alert('Ты забанен — писать нельзя'));
+}
+
+/* ===== Канал ===== */
+function openChannel() {
+  closePanels();
+  document.getElementById('pnlChannel').classList.add('open');
+  const isOwner = myLogin === 'Owner';
+  document.getElementById('channelInputRow').style.display = isOwner ? 'flex' : 'none';
+  document.getElementById('channelNoWrite').style.display = isOwner ? 'none' : 'block';
+  socket.emit('getChats');
+}
+function renderChannel(list) {
+  const b = document.getElementById('channelBody');
+  b.innerHTML = '';
+  (list||[]).forEach(m => addMsg(b, m, true));
+  b.scrollTop = b.scrollHeight;
+}
+
+/* ===== Чаты ===== */
+function openChats() {
+  closePanels();
+  document.getElementById('pnlChats').classList.add('open');
+  socket.emit('getChats');
+  renderChatList();
+}
+function renderChatList() {
+  const b = document.getElementById('chatsBody');
+  b.innerHTML = '';
+  if (!chats.length) b.innerHTML = '<div class="noWrite">Чатов пока нет. Введи логин игрока ниже.</div>';
+  chats.forEach(c => {
+    const others = c.members.filter(m => m !== myLogin).join(', ') || 'только ты';
+    const d = document.createElement('div');
+    d.className = 'chatRow';
+    d.innerHTML = '<div>' + esc(others) + '</div><div class="m">' + c.members.length + ' чел.</div>';
+    d.onclick = () => openChat(c.id, others);
+    b.appendChild(d);
+  });
+}
+function createChat() {
+  const inp = document.getElementById('newChatMembers');
+  socket.emit('createChat', inp.value, d => {
+    if (!d.ok) return alert(d.error);
+    inp.value = '';
+    socket.emit('getChats');
+    openChat(d.id);
+  });
+}
+function openChat(id, name) {
+  curChat = id;
+  closePanels();
+  document.getElementById('pnlChat').classList.add('open');
+  document.getElementById('chatTitle').firstChild.textContent = 'Чат: ' + (name || id) + ' ';
+  const b = document.getElementById('chatBody');
+  b.innerHTML = '';
+  socket.emit('openChat', id);
+}
+
+/* ===== Сообщения ===== */
+function sendMsg(target) {
+  const inp = document.getElementById(target === 'channel' ? 'channelInput' : 'chatInput');
+  if (!inp.value.trim()) return;
+  socket.emit('message', {target, text: inp.value});
+  inp.value = '';
+}
+function addMsg(body, m, isChannel) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + (m.from === myLogin ? 'mine' : 'theirs');
+  d.dataset.mid = m.id;
+  let inner = '<div class="from">' + esc(m.from) + '</div>';
+  if (m.photo) inner += '<img src="' + m.photo + '" onclick="window.open(this.src)">';
+  if (m.text) inner += esc(m.text);
+  inner += '<div class="time">' + m.time + '</div>';
+  if (myLogin === 'Owner' || m.from === myLogin) {
+    inner += '<span class="delBtn" onclick="delMsg(\'' + d.dataset.mid + '\')">🗑</span>';
+  }
+  d.innerHTML = inner;
+  body.appendChild(d);
+  body.scrollTop = body.scrollHeight;
+}
+function delMsg(id) {
+  const t = curChat || 'channel';
+  socket.emit('deleteMsg', {target: t, id: id});
+  const el = document.querySelector('[data-mid="'+id+'"]');
+  if (el) el.remove();
+}
+function esc(s){ const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+
+/* ===== Фото ===== */
+function sendPhoto(target) {
+  const fi = document.getElementById('fileInput');
+  fi.onchange = () => {
+    const f = fi.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => socket.emit('photo', {target, data: r.result});
+    r.readAsDataURL(f);
+    fi.value = '';
+  };
+  fi.click();
+}
+
+/* ===== PC ===== */
+function openPC() {
+  closePanels();
+  document.getElementById('pnlPC').classList.add('open');
+}
+function doBan() {
+  socket.emit('pcBan', {login: val('banLogin'), reason: val('banReason'), minutes: val('banMinutes') ? parseInt(val('banMinutes')) : null});
+  document.getElementById('banRes').textContent = 'Забанен: ' + val('banLogin');
+}
+function doUnban() {
+  socket.emit('pcUnban', {login: val('unbanLogin')});
+  document.getElementById('unbanRes').textContent = 'Разбанен: ' + val('unbanLogin');
+}
+function getUsers() {
+  socket.emit('pcUsers', d => {
+    if (d && d.ok) document.getElementById('usersCount').textContent = d.count;
+  });
+}
+
+/* ===== Панели/цвет ===== */
+function closePanels() {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('open'));
+  document.getElementById('palette').classList.remove('open');
+  curChat = null;
+}
+function togglePalette() { document.getElementById('palette').classList.toggle('open'); }
+function setColor(main, dark) {
+  curColor = main; curDark = dark;
+  document.documentElement.style.setProperty('--ui', main);
+  document.documentElement.style.setProperty('--ui-dark', dark);
+  document.querySelectorAll('.sw').forEach(s=>s.classList.remove('sel'));
+  event.target.classList.add('sel');
+  localStorage.setItem('pc_color', main + '|' + dark);
+}
+if (localStorage.getItem('pc_color')) {
+  const [a,b] = localStorage.getItem('pc_color').split('|');
+  document.documentElement.style.setProperty('--ui', a);
+  document.documentElement.style.setProperty('--ui-dark', b);
+}
+
+/* автологин */
+const saved = Object.keys(localStorage).filter(k => k.startsWith('pc_token_'));
+if (saved.length) {
+  myLogin = saved[0].slice(9);
+  enterMain();
+}
+
+/* ===== ИГРА: шарики ===== */
+const cv = document.getElementById('gameCanvas'), cx = cv.getContext('2d');
+let balls = [], score = 0, rec = parseInt(localStorage.getItem('pc_rec')||'0');
+document.getElementById('rec').textContent = 'рекорд: ' + rec;
+
+function resize() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; }
+window.addEventListener('resize', resize); resize();
+
+let px = 0, py = 0; // мой шарик (в центре)
+function initGame() {
+  px = cv.width/2; py = cv.height/2;
+  balls = []; score = 0; document.getElementById('score').textContent = '0';
+}
+function spawn() {
+  const side = Math.floor(Math.random()*4);
+  let x, y;
+  if (side===0){x=0;y=Math.random()*cv.height;} else if(side===1){x=cv.width;y=Math.random()*cv.height;}
+  else if(side===2){x=Math.random()*cv.width;y=0;} else {x=Math.random()*cv.width;y=cv.height;}
+  balls.push({x, y, vx:0, vy:0, r: 8 + Math.random()*10, dead:false});
+}
+// кулдаун выстрела
+let shotCd = 0;
+let dragOn = false, dragDX = 0, dragDY = 0;
+
+// прицеливание
+const aim = document.getElementById('aim'), arrow = document.getElementById('arrow');
+let aimTouch = null;
+aim.addEventListener('touchstart', e => { aimTouch = e.touches[0]; dragOn = true; arrow.style.display='block'; });
+aim.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  const dx = t.clientX - aimTouch.clientX, dy = t.clientY - aimTouch.clientY;
+  const len = Math.max(Math.hypot(dx,dy), 1);
+  arrow.style.width = Math.min(len*2, 160) + 'px';
+  const gr = cv.getBoundingClientRect();
+  const ax = aim.offsetLeft + 32 - dx*0.3, ay = aim.offsetTop + 32 - dy*0.3;
+  arrow.style.left = ax + 'px'; arrow.style.top = ay + 'px';
+  arrow.style.transform = 'rotate(' + Math.atan2(-dy, dx) + 'rad)';
+  shotDX = -dx; shotDY = -dy;
+});
+aim.addEventListener('touchend', () => {
+  arrow.style.display = 'none'; dragOn = false;
+  // выстрел: пуля летит в сторону стрелки
+  const norm = Math.hypot(shotDX, shotDY) || 1;
+  myShots.push({x: px, y: py, vx: shotDX/norm*14*devicePixelRatio, vy: shotDY/norm*14*devicePixelRatio});
+  aimTouch = null;
+});
+let shotDX = 0, shotDY = 0, myShots = [];
+
+// тап по полю — тоже выстрел (для десктопа — клик мышью)
+cv.addEventListener('pointerdown', e => {
+  const r = cv.getBoundingClientRect();
+  // выстрел от шарика к точке касания
+  const tx = (e.clientX - r.left)*devicePixelRatio, ty = (e.clientY - r.top)*devicePixelRatio;
+  const dx = tx - px, dy = ty - py, norm = Math.hypot(dx,dy)||1;
+  myShots.push({x: px, y: py, vx: dx/norm*14*devicePixelRatio, vy: dy/norm*14*devicePixelRatio});
+});
+
+function loop() {
+  cx.clearRect(0,0,cv.width,cv.height);
+  if (Math.random() < 0.06) spawn();
+  // мой шарик — синий
+  cx.fillStyle = '#3d7bff';
+  cx.beginPath(); cx.arc(px, py, 14*devicePixelRatio, 0, 7); cx.fill();
+
+  // притяжение зелёных шариков
+  balls.forEach(b => {
+    const dx = px - b.x, dy = py - b.y, dist = Math.hypot(dx,dy) || 1;
+    const f = 0.05 * devicePixelRatio * (b.r/10);
+    b.vx += dx/dist * f; b.vy += dy/dist * f;
+    b.x += b.vx; b.y += b.vy;
+    cx.fillStyle = '#3ddc6f';
+    cx.beginPath(); cx.arc(b.x, b.y, b.r*devicePixelRatio/2, 0, 7); cx.fill();
+    if (dist < 16*devicePixelRatio) { b.dead = true; score = Math.max(0, score - 5); updScore(); }
+  });
+  balls = balls.filter(b => !b.dead && b.x > -100 && b.x < cv.width+100 && b.y > -100 && b.y < cv.height+100);
+
+  // мои выстрелы
+  myShots.forEach(s => {
+    s.x += s.vx; s.y += s.vy;
+    cx.fillStyle = '#fff';
+    cx.beginPath(); cx.arc(s.x, s.y, 4*devicePixelRatio, 0, 7); cx.fill();
+    balls.forEach(b => {
+      if (!b.dead && Math.hypot(s.x-b.x, s.y-b.y) < b.r*devicePixelRatio/2 + 6*devicePixelRatio) {
+        b.dead = true; s.dead = true; score++; updScore();
+      }
+    });
+  });
+  myShots = myShots.filter(s => !s.dead && s.x > -50 && s.x < cv.width+50 && s.y > -50 && s.y < cv.height+50);
+
+  requestAnimationFrame(loop);
+}
+function updScore() {
+  document.getElementById('score').textContent = score;
+  if (score > rec) { rec = score; localStorage.setItem('pc_rec', rec); document.getElementById('rec').textContent = 'рекорд: ' + rec; }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
